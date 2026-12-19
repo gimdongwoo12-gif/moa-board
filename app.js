@@ -43,6 +43,8 @@ const ERROR_KO = [
   [/Email not confirmed/i, "이메일 인증이 끝나지 않았습니다. 가입 메일의 링크를 눌러 주세요."],
   [/Password should be at least/i, "비밀번호를 6자 이상으로 정해 주세요."],
   [/Unable to validate email|is invalid|invalid format/i, "이메일 주소를 확인해 주세요."],
+  [/card_rate_limit/i, "이 보드에 카드가 너무 빠르게 붙고 있습니다. 잠시 뒤 다시 해 주세요."],
+  [/card_board_full/i, "이 보드는 카드가 가득 찼습니다(1000장)."],
   [/rate limit|too many/i, "요청이 너무 많습니다. 잠시 뒤 다시 해 주세요."],
   [/maximum allowed size|too large/i, "사진이 너무 큽니다. 1MB 이하로 올려 주세요."],
   [/mime type/i, "JPEG 사진만 올릴 수 있습니다."],
