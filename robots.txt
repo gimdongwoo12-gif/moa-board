@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Disallow: /board
+Disallow: /dashboard
+Disallow: /login
+
+Sitemap: https://moa.kimdongwoo.org/sitemap.xml
