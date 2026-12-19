@@ -44,6 +44,7 @@
     </section>
   </main>
 
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="app.js"></script>
   <script>
     const list = document.getElementById("boards");
@@ -80,35 +81,42 @@
       badge.hidden = count === 0;
     }
 
-    function init() {
-      const user = currentUser();
+    async function init() {
+      const user = await currentUser();
       if (!user) return location.replace("login.html");
       document.getElementById("me").textContent = user.email;
-      const boards = listMyBoards(user.id);
-      boards.forEach(b => renderBoard(b, false));
-      noBoards.hidden = boards.length > 0;
+      try {
+        const boards = await listMyBoards(user.id);
+        boards.forEach(b => renderBoard(b, false));
+        noBoards.hidden = boards.length > 0;
+      } catch (err) {
+        toast("보드를 불러오지 못했습니다: " + err.message);
+      }
     }
 
-    form.addEventListener("submit", (e) => {
+    form.addEventListener("submit", async (e) => {
       e.preventDefault();
       const fields = new FormData(form);
       const title = fields.get("title").trim();
       const description = fields.get("description").trim() || null;
       if (!title) return toast("보드 이름을 적어 주세요");
 
+      createBtn.disabled = true;
       let board;
       try {
-        board = createBoard({ title, description });
+        board = await createBoard({ title, description });
       } catch (err) {
-        return toast(err.full ? err.message : "만들지 못했습니다: " + err.message);
+        return toast("만들지 못했습니다: " + err.message);
+      } finally {
+        createBtn.disabled = false;
       }
       renderBoard({ ...board, card_count: 0 }, true);
       form.reset();
       toast("보드를 만들었습니다. 링크를 복사해 나눠 주세요");
     });
 
-    document.getElementById("logout").addEventListener("click", () => {
-      signOut();
+    document.getElementById("logout").addEventListener("click", async () => {
+      await signOut();
       location.href = "index.html";
     });
 

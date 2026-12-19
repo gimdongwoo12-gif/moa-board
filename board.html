@@ -27,7 +27,7 @@
       <h1 id="board-title">불러오는 중…</h1>
       <p id="board-desc" class="board-desc"></p>
       <div class="board-stats">
-        <span class="chip"><span id="live-dot" class="live-dot"></span><span id="live-text">이 브라우저에만 저장됨</span></span>
+        <span class="chip"><span id="live-dot" class="live-dot"></span><span id="live-text">연결 중…</span></span>
         <span class="chip"><span>카드 <b id="count">0</b>장</span></span>
         <span id="owner-badge" class="chip chip-accent" hidden>내 보드</span>
       </div>
@@ -58,8 +58,8 @@
         <input class="input" name="name" maxlength="20" required autocomplete="nickname" placeholder="보드에 보일 이름">
       </label>
       <label class="field"><span>내용</span>
-        <textarea class="input" name="content" maxlength="1000" required placeholder="하고 싶은 말을 적어 주세요"></textarea>
-        <small id="counter" class="counter">0 / 1000</small>
+        <textarea class="input" name="content" maxlength="500" required placeholder="하고 싶은 말을 적어 주세요"></textarea>
+        <small id="counter" class="counter">0 / 500</small>
       </label>
       <div class="field"><span>사진 <span class="hint">· 선택</span></span>
         <label class="photo-pick">
@@ -78,6 +78,7 @@
 
   <dialog id="viewer" class="viewer"></dialog>
 
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="app.js"></script>
   <script>
     const boardId = (new URLSearchParams(location.search).get("id") || "").toLowerCase();
@@ -207,18 +208,18 @@
       viewer.showModal();
     }
 
-    function confirmDelete(card) {
+    async function confirmDelete(card) {
       if (!confirm("이 카드를 지울까요?")) return;
       try {
-        deleteCard(card.id);
+        await deleteCard(card);
       } catch (err) {
-        return toast(err.full ? err.message : "지우지 못했습니다: " + err.message);
+        return toast("지우지 못했습니다: " + err.message);
       }
       removeCard(card.id);
       toast("카드를 지웠습니다");
     }
 
-    // ---------- 사진 줄이기: 긴 변 800px, JPEG 품질 0.7, data URL로 돌려준다 ----------
+    // ---------- 사진 줄이기: 긴 변 800px, JPEG 품질 0.7, JPEG 파일(Blob)로 돌려준다 ----------
 
     async function resizeImage(file, maxSide = 800) {
       const bitmap = await createImageBitmap(file);
@@ -230,7 +231,8 @@
       ctx.fillStyle = "#fff"; // 투명한 PNG가 검게 나오지 않도록 흰 바탕
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-      return canvas.toDataURL("image/jpeg", 0.7);
+      return new Promise((resolve, reject) =>
+        canvas.toBlob(b => (b ? resolve(b) : reject(new Error("사진을 줄이지 못했습니다"))), "image/jpeg", 0.7));
     }
 
     // ---------- 카드 붙이기 ----------
@@ -245,8 +247,8 @@
       submitBtn.disabled = true;
       submitBtn.textContent = "붙이는 중…";
       try {
-        const image = photo.files[0] ? await resizeImage(photo.files[0]) : null;
-        const card = addCard({ board_id: boardId, author_name: name, content, color: fields.get("color"), image });
+        const image = photo.files[0] ? await uploadImage(boardId, await resizeImage(photo.files[0])) : null;
+        const card = await addCard({ board_id: boardId, author_name: name, content, color: fields.get("color"), image });
 
         showCard(card);
         try { localStorage.setItem("moa-name", name); } catch {}
@@ -254,7 +256,7 @@
         formDialog.close();
         toast("카드를 붙였습니다");
       } catch (err) {
-        toast(err.full ? err.message : "붙이지 못했습니다: " + err.message);
+        toast("붙이지 못했습니다: " + err.message);
       } finally {
         submitBtn.disabled = false;
         submitBtn.textContent = "붙이기";
@@ -267,7 +269,7 @@
       document.getElementById("photo-preview").hidden = true;
       document.getElementById("photo-icon").hidden = false;
       document.getElementById("photo-label").textContent = "사진 고르기";
-      document.getElementById("counter").textContent = "0 / 1000";
+      document.getElementById("counter").textContent = "0 / 500";
     }
 
     photo.addEventListener("change", () => {
@@ -280,7 +282,7 @@
     });
 
     form.elements.content.addEventListener("input", e => {
-      document.getElementById("counter").textContent = e.target.value.length + " / 1000";
+      document.getElementById("counter").textContent = e.target.value.length + " / 500";
     });
 
     // 색 고르기 버튼을 CARD_COLORS로 만든다
@@ -309,35 +311,52 @@
 
     function showMissing() {
       document.getElementById("board-title").textContent = "보드를 찾을 수 없습니다";
-      document.getElementById("board-desc").textContent = "이 보드는 만든 브라우저에만 저장되어 있습니다";
+      document.getElementById("board-desc").textContent = "링크를 다시 확인해 주세요";
       document.getElementById("open-form").hidden = true;
+      document.getElementById("live-text").textContent = "연결 안 됨";
     }
 
-    // 저장된 카드와 화면을 맞춘다: 없는 카드는 붙이고, 지워진 카드는 뺀다
-    function syncCards() {
-      const cards = listCards(boardId);
-      const ids = new Set(cards.map(c => c.id));
-      cardNodes.filter(n => !ids.has(n.id.slice(5))).forEach(n => removeCard(n.id.slice(5)));
-      // 최신이 앞이므로, 화면에 없는 카드는 뒤에서부터 맨 위에 올린다
-      [...cards].reverse().forEach(c => showCard(c));
+    // 누가 카드를 붙이거나 지우면 새로고침 없이 반영한다 (Supabase Realtime)
+    function watchCards() {
+      const dot = document.getElementById("live-dot");
+      const text = document.getElementById("live-text");
+      db.channel("cards-" + boardId)
+        .on("postgres_changes", { event: "INSERT", schema: "public", table: "cards", filter: "board_id=eq." + boardId },
+          payload => showCard(payload.new))
+        // 지워진 카드는 id만 오므로 보드 구분 없이 받고, 이 화면에 있는 카드만 뺀다
+        .on("postgres_changes", { event: "DELETE", schema: "public", table: "cards" },
+          payload => removeCard(payload.old.id))
+        .subscribe(status => {
+          const live = status === "SUBSCRIBED";
+          dot.classList.toggle("on", live);
+          text.textContent = live ? "실시간 연결됨" : "연결 중…";
+        });
     }
 
-    function init() {
+    async function init() {
       resetForm();
       layout();
-      const board = getBoard(boardId);
-      if (!board) return showMissing();
-      document.title = board.title + " — 모아보드";
-      document.getElementById("board-title").textContent = board.title;
-      document.getElementById("board-desc").textContent = board.description || "";
-      isOwner = currentUser()?.id === board.owner;
-      document.getElementById("owner-badge").hidden = !isOwner;
+      showSkeleton();
+      try {
+        const board = await getBoard(boardId);
+        if (!board) return showMissing();
+        document.title = board.title + " — 모아보드";
+        document.getElementById("board-title").textContent = board.title;
+        document.getElementById("board-desc").textContent = board.description || "";
+        const user = await currentUser();
+        isOwner = user?.id === board.owner;
+        document.getElementById("owner-badge").hidden = !isOwner;
 
-      listCards(boardId).forEach(c => showCard(c, false));
-      updateCount();
-
-      // 같은 브라우저의 다른 탭이 카드를 붙이거나 지우면 새로고침 없이 반영한다
-      window.addEventListener("storage", e => { if (e.key === KEY.cards) syncCards(); });
+        const cards = await listCards(boardId);
+        layout(); // 불러오는 동안 보인 빈 칸을 치운다
+        cards.forEach(c => showCard(c, false));
+        updateCount();
+        watchCards();
+      } catch (err) {
+        layout();
+        showMissing();
+        document.getElementById("board-desc").textContent = err.message;
+      }
     }
 
     init();
