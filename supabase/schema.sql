@@ -89,6 +89,13 @@ create trigger cards_limit_flood
   before insert on public.cards
   for each row execute function public.limit_card_flood();
 
+-- ===== 3.6 사진 주소 제한 (cards_image_url_prefix) =====
+-- 카드의 사진 주소는 이 프로젝트의 card-images 저장소 주소만 받는다 (다른 사이트 그림 끼워 넣기 방지)
+
+alter table public.cards
+  add constraint cards_image_url_prefix
+  check (image is null or image like 'https://fikbsakmilpevbgpozhq.supabase.co/storage/v1/object/public/card-images/%');
+
 -- ===== 4. 실시간과 사진 정리 (cards_realtime_and_image_cleanup, card_images_owner_select_for_delete) =====
 
 -- 카드를 붙이거나 지우면 보드를 보고 있는 모두에게 바로 알린다
